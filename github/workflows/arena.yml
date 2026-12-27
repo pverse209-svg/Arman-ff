@@ -1,0 +1,180 @@
+name: ARENA
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java/kz/dala/royale app/src/main/assets
+          cat > app/src/main/assets/index.html <<'EOF'
+          <!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+          <style>body{margin:0;overflow:hidden;font-family:system-ui;touch-action:none;user-select:none}canvas{position:fixed;inset:0}
+          button{position:fixed;width:70px;height:70px;border-radius:50%;border:2px solid #fff9;background:#0007;color:#fff;font:700 13px system-ui}
+          #hud{position:fixed;top:8px;left:12px;color:#fff;font:700 15px system-ui;text-shadow:0 1px 3px #000}
+          #x{position:fixed;left:50%;top:50%;margin:-14px -6px;color:#fff;font:22px system-ui;pointer-events:none}
+          #go{left:50%;top:50%;width:220px;margin:-35px -110px;border-radius:14px;font-size:18px}</style>
+          <div id="hud"></div><div id="x">+</div>
+          <button id="fire" style="right:20px;bottom:70px;background:#b32c">АТУ</button><button id="jump" style="right:104px;bottom:20px">Секіру</button>
+          <button id="sit" style="right:184px;bottom:20px">Отыру</button><button id="heal" style="right:104px;bottom:104px">Емдеу</button><button id="go">Соңғы Дала: бастау</button>
+          <script src="three.min.js"></script>
+          <script>
+          const T=THREE,$=i=>document.getElementById(i),R=Math.random;
+          const S=new T.Scene();S.background=new T.Color(0x9ec7e6);S.fog=new T.Fog(0x9ec7e6,40,150);
+          const C=new T.PerspectiveCamera(70,innerWidth/innerHeight,.1,400),E=new T.WebGLRenderer({antialias:true});
+          E.setSize(innerWidth,innerHeight);E.setPixelRatio(Math.min(devicePixelRatio,1.5));E.shadowMap.enabled=true;document.body.prepend(E.domElement);
+          S.add(new T.HemisphereLight(0xcfe6ff,0x55603a,.8));
+          const sun=new T.DirectionalLight(0xfff0d0,.9);sun.position.set(40,70,20);sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-90,right:90,top:90,bottom:-90,far:200});sun.shadow.mapSize.set(2048,2048);S.add(sun);
+          const mat=c=>new T.MeshStandardMaterial({color:c,roughness:.9});
+          function mesh(g,c,x,y,z,p=S){const m=new T.Mesh(g,mat(c));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+          const box=(w,h,d,c,x,y,z,p)=>mesh(new T.BoxGeometry(w,h,d),c,x,y,z,p);
+          const ground=mesh(new T.PlaneGeometry(200,200),0x6f8a45,0,0,0);ground.rotation.x=-Math.PI/2;
+          const solids=[],obst=[];
+          function solid(x,z,w,d,h,c){obst.push(box(w,h,d,c,x,h/2,z));solids.push({x,z,w:w/2,d:d/2})}
+          for(let i=0;i<14;i++){const x=R()*160-80,z=R()*160-80;if(Math.hypot(x,z)<10)continue;solid(x,z,7,6,3.4,0xc7ae8a);const r=mesh(new T.ConeGeometry(5.6,2.6,4),0x8a3b2c,x,4.7,z);r.rotation.y=Math.PI/4}
+          for(let i=0;i<90;i++){const x=R()*180-90,z=R()*180-90;if(Math.hypot(x,z)<6)continue;solid(x,z,.6,.6,2.4,0x6b4a2e);mesh(new T.ConeGeometry(1.8,4,8),0x2f5d34,x,4,z)}
+          for(let i=0;i<25;i++)solid(R()*150-75,R()*150-75,1.4,1.4,1.1,0x8d7240);
+          function human(shirt){
+            const g=new T.Group(),limb=(x,y,c,w,l)=>{const p=new T.Group();p.position.set(x,y,0);box(w,l,w,c,0,-l/2,0,p);g.add(p);return p};
+            box(.6,.7,.32,shirt,0,1.2,0,g);mesh(new T.SphereGeometry(.2,12,10),0xd6a57d,0,1.76,0,g);mesh(new T.SphereGeometry(.22,12,8,0,7,0,1.4),0x39452c,0,1.8,0,g);
+            const legs=[limb(-.16,.85,0x3b3d30,.24,.85),limb(.16,.85,0x3b3d30,.24,.85)];limb(-.4,1.5,shirt,.16,.7);const a=limb(.4,1.5,shirt,.16,.7);a.rotation.x=-1.4;
+            box(.1,.14,.8,0x1c1c1e,.28,1.38,.6,g);S.add(g);return{g,legs,hp:100,cd:R()*2,ph:0,a:R()*7}
+          }
+          const items=[];
+          for(let i=0;i<30;i++){const k=i%3,m=box(.6,.3,.6,[0x2255ff,0xffaa00,0xffffff][k],R()*140-70,.4,R()*140-70);if(k==2)box(.4,.32,.12,0xdd2222,0,0,0,m);items.push({m,k})}
+          const guns=[{n:'Тапанша',d:22,cd:.4},{n:'Автомат',d:17,cd:.12},{n:'Мылтық',d:80,cd:1}];
+          let me,bots=[],yaw=0,pitch=-.1,joy,look,firing=false,run=false,gun=0,ammo=40,kits=1,zone=110,vy=0,sit=false,last=0,au;
+          const ring=mesh(new T.CylinderGeometry(1,1,30,64,1,true),0x3377ff,0,15,0);ring.material=new T.MeshBasicMaterial({color:0x3399ff,transparent:true,opacity:.22,side:2});
+          function bang(v){const n=au.sampleRate*.12|0,b=au.createBuffer(1,n,au.sampleRate),d=b.getChannelData(0);for(let i=0;i<n;i++)d[i]=(R()*2-1)*(1-i/n)**4*v;const s=au.createBufferSource();s.buffer=b;s.connect(au.destination);s.start()}
+          const free=(x,z)=>Math.abs(x)<95&&Math.abs(z)<95&&!solids.some(s=>Math.abs(x-s.x)<s.w+.35&&Math.abs(z-s.z)<s.d+.35);
+          function move(o,dx,dz){const p=o.g.position,x=p.x,z=p.z;if(free(p.x+dx,p.z))p.x+=dx;if(free(p.x,p.z+dz))p.z+=dz;o.ph+=Math.hypot(p.x-x,p.z-z)*4;o.legs.forEach((l,i)=>l.rotation.x=Math.sin(o.ph)*(i?.7:-.7))}
+          const ray=new T.Raycaster();
+          function sees(a,b){const s=a.g.position.clone().setY(1.4),d=b.g.position.clone().setY(1).sub(s),l=d.length();ray.set(s,d.normalize());ray.far=l;return!ray.intersectObjects(obst).length}
+          function tracer(a,b){const l=new T.Line(new T.BufferGeometry().setFromPoints([a,b]),new T.LineBasicMaterial({color:0xffe08a}));S.add(l);setTimeout(()=>{S.remove(l);l.geometry.dispose()},60)}
+          const chest=o=>o.g.position.clone().add(new T.Vector3(0,1.2,0));
+          function start(){
+            au=au||new AudioContext();if(me)[me,...bots].forEach(o=>S.remove(o.g));
+            me=human(0x2a6fb0);bots=[];while(bots.length<14){const b=human(0xa8392b),x=R()*160-80,z=R()*160-80;if(free(x,z)&&Math.hypot(x,z)>25){b.g.position.set(x,0,z);bots.push(b)}else S.remove(b.g)}
+            gun=0;ammo=40;kits=1;zone=110;run=true;$('go').style.display='none';
+          }
+          function over(t){run=false;firing=false;$('go').textContent=t+' Қайта ойнау';$('go').style.display='block'}
+          function update(dt){
+            const p=me.g.position;
+            if(joy){const f=-Math.max(-1,Math.min(1,joy.dy/60)),s=Math.max(-1,Math.min(1,joy.dx/60)),v=(sit?3:7)*dt;move(me,(Math.sin(yaw)*f-Math.cos(yaw)*s)*v,(Math.cos(yaw)*f+Math.sin(yaw)*s)*v)}
+            vy-=18*dt;p.y=Math.max(0,p.y+vy*dt);me.g.scale.y=sit?.7:1;me.g.rotation.y=yaw;
+            zone=Math.max(12,zone-.6*dt);ring.scale.set(zone,1,zone);
+            me.cd-=dt;
+            if(firing&&me.cd<=0&&ammo>0){
+              ammo--;me.cd=guns[gun].cd;bang(.5);ray.setFromCamera({x:0,y:0},C);ray.far=120;
+              const hit=ray.intersectObjects([...bots.map(b=>b.g),...obst,ground],true)[0];
+              if(hit){tracer(chest(me),hit.point);const b=bots.find(q=>{let o=hit.object;while(o&&o!==q.g)o=o.parent;return o});if(b)b.hp-=guns[gun].d*(hit.point.y>1.6?2:1)}
+            }
+            for(const b of bots){
+              const q=b.g.position;let t=me,d=q.distanceTo(p);
+              for(const o of bots){const k=q.distanceTo(o.g.position);if(o!==b&&k<d){t=o;d=k}}
+              const v=d<35&&sees(b,t);b.cd-=dt;
+              if(Math.hypot(q.x,q.z)>zone-4){b.a=Math.atan2(-q.x,-q.z)}else if(v)b.a=Math.atan2(t.g.position.x-q.x,t.g.position.z-q.z);
+              b.g.rotation.y=b.a;
+              if(v&&b.cd<=0){b.cd=.9+R();tracer(chest(b),chest(t));if(d<20)bang(.12);if(R()<.55-d/100)t.hp-=9}
+              if(!v||d>14){const x=q.x,z=q.z;move(b,Math.sin(b.a)*3*dt,Math.cos(b.a)*3*dt);if(Math.hypot(q.x-x,q.z-z)<dt)b.a=R()*7}
+              if(Math.hypot(q.x,q.z)>zone)b.hp-=4*dt;
+            }
+            bots=bots.filter(b=>b.hp>0||(S.remove(b.g),false));
+            if(Math.hypot(p.x,p.z)>zone)me.hp-=4*dt;
+            for(const i of items)if(i.m.parent&&Math.hypot(i.m.position.x-p.x,i.m.position.z-p.z)<1.2){if(i.k==0){gun=1;ammo+=60}else if(i.k==1){gun=2;ammo+=10}else kits++;S.remove(i.m)}
+            if(me.hp<=0)over('Жеңілдің.');else if(!bots.length)over('ЖЕҢІС!');
+          }
+          function frame(t){
+            const dt=Math.min(.05,(t-last)/1000||0);last=t;
+            if(run){update(dt);const p=me.g.position,f=new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)),r=new T.Vector3(-Math.cos(yaw),0,Math.sin(yaw));
+              C.position.copy(p).addScaledVector(f,-4).addScaledVector(r,1).add(new T.Vector3(0,sit?1.7:2.3,0));C.position.y=Math.max(.3,C.position.y);C.lookAt(C.position.clone().add(f));
+              $('hud').textContent='Жан '+Math.ceil(me.hp)+' | '+guns[gun].n+' '+ammo+' | Дәрі '+kits+' | Қарсылас '+bots.length;}
+            E.render(S,C);requestAnimationFrame(frame)
+          }
+          const cv=E.domElement;
+          cv.onpointerdown=e=>{const o={id:e.pointerId,x:e.clientX,y:e.clientY,dx:0,dy:0};if(e.clientX<innerWidth/2)joy=o;else look=o};
+          onpointermove=e=>{if(joy?.id===e.pointerId){joy.dx=e.clientX-joy.x;joy.dy=e.clientY-joy.y}if(look?.id===e.pointerId){yaw-=(e.clientX-look.x)*.006;pitch=Math.max(-.7,Math.min(.5,pitch-(e.clientY-look.y)*.004));look.x=e.clientX;look.y=e.clientY}};
+          onpointerup=onpointercancel=e=>{if(joy?.id===e.pointerId)joy=null;if(look?.id===e.pointerId)look=null;if(e.target.id=='fire')firing=false};
+          $('fire').onpointerdown=()=>firing=true;$('jump').onpointerdown=()=>{if(me&&!me.g.position.y){vy=6;sit=false}};$('sit').onpointerdown=()=>sit=!sit;
+          $('heal').onpointerdown=()=>{if(run&&kits&&me.hp<100){kits--;me.hp=Math.min(100,me.hp+50)}};$('go').onclick=start;
+          requestAnimationFrame(frame);
+          </script>
+          EOF
+          curl -fL -o app/src/main/assets/three.min.js https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false }
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' }
+          android {
+              namespace 'kz.dala.royale'
+              compileSdk 35
+              defaultConfig {
+                  applicationId 'kz.dala.royale'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="Соңғы Дала"
+                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                  <activity android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="landscape">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/kz/dala/royale/MainActivity.java <<'EOF'
+          package kz.dala.royale;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView view = new WebView(this);
+                  view.getSettings().setJavaScriptEnabled(true);
+                  view.loadUrl("file:///android_asset/index.html");
+                  setContentView(view);
+              }
+          }
+          EOF
+      - run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SongyDala
+          path: app/build/outputs/apk/debug/app-debug.apk
